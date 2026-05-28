@@ -3,6 +3,7 @@
 "use strict";
 
 const https = require("https");
+const feeService = require("./feeService");
 
 // ── Fear & Greed Index ────────────────────────────────────────────────────────
 // Fear & Greed con cadena de fuentes:
@@ -178,7 +179,7 @@ function runNightlyReplay(history, optimizerParams, externalKlines={}) {
   ];
 
   const results=[];
-  const FEE = 0.00075 * 2; // BNB fee round-trip
+  const FEE = feeService.getRoundTripFee();
 
   for(const params of variants){
     let wins=0, losses=0, totalPnl=0, pnls=[];

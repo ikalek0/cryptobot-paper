@@ -12,13 +12,12 @@ const { AdaptiveStopLoss, AdaptiveHours, NewsImpactLearner, AdaptiveRegimeDetect
 const { QLearning, EnsembleVoter } = require("./qlearning");
 const { IntradayTrend }    = require("./intradayTrend");
 const { analyzeCounterfactual, CounterfactualMemory } = require("./counterfactual");
+const feeService       = require("./feeService");
 
 const INITIAL_CAPITAL  = parseFloat(process.env.CAPITAL_USDC || process.env.CAPITAL_USDT || "50000");
 const MIN_CASH_RESERVE = 0.15;
 const PUMP_THRESHOLD   = 0.08;
 const REENTRY_COOLDOWN = 2 * 60 * 60 * 1000;
-const BNB_FEE          = 0.00075;
-const NORMAL_FEE       = 0.001;
 const MAX_DRAWDOWN_PCT = 0.15;
 // PAPER: sin circuit breaker ni blacklist — aprender en todas las condiciones
 
@@ -341,7 +340,7 @@ function updatePairScore(scores,symbol,pnl){
   return s.score;
 }
 
-function getFee(useBnb=true){return useBnb?BNB_FEE:NORMAL_FEE;}
+function getFee(useBnb=true){return feeService.getTakerFee("BTCUSDC");}
 function runContrafactual(sym,history,ticksBack=10){
   const h=history[sym]||[];if(h.length<ticksBack+1)return null;
   const ep=h[h.length-ticksBack-1],cp=h[h.length-1];

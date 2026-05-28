@@ -17,6 +17,7 @@ const { CryptoPanicDefense } = require("./cryptoPanic");
 const { fetchFearGreed, fetchNewsAlert, fetchAllKlines, runNightlyReplay } = require("./feeds");
 const { exportParams, calcSyncStats } = require("./sync");
 const { runHistoricalSimulation }     = require("./historicalSimulation");
+const feeService = require("./feeService");
 const tg         = require("./telegram");
 
 
@@ -164,6 +165,7 @@ function calcConsecutive(sells){
 
 let bot;
 (async () => {
+  await feeService.init();
   const saved = await loadState();
   bot = new CryptoBotFinal(saved);
   bot.mode = "PAPER";

@@ -18,8 +18,9 @@
 // - Capa 1 y Capa 2 con capital separado (60/40)
 "use strict";
 
+const feeService = require("./feeService");
+
 const INITIAL_CAPITAL = parseFloat(process.env.CAPITAL_USDC||"10000");
-const FEE = 0.001;
 
 // Capital split entre capas
 const CAPA1_PCT = 0.60; // 60% para estrategias corto plazo
@@ -245,7 +246,7 @@ class SimpleBotEngine {
     if(invest < 5) return;
     const price = this.prices[cfg.pair];
     if(!price) return;
-    const qty = invest*(1-FEE)/price;
+    const qty = invest*(1-feeService.getTakerFee(cfg.pair))/price;
     if(cfg.capa===1) this.capa1Cash -= invest;
     else             this.capa2Cash -= invest;
     this.portfolio[cfg.id]={
@@ -285,8 +286,8 @@ class SimpleBotEngine {
       if(hitStop||hitTarget||timeStop){
         const reason=hitStop?"STOP":hitTarget?"TARGET":"TIME STOP";
         const gross=pos.qty*price;
-        if(pos.capa===1) this.capa1Cash+=gross*(1-FEE);
-        else             this.capa2Cash+=gross*(1-FEE);
+        if(pos.capa===1) this.capa1Cash+=gross*(1-feeService.getTakerFee(pos.pair));
+        else             this.capa2Cash+=gross*(1-feeService.getTakerFee(pos.pair));
         // Record for Kelly
         if(!this._stratTrades[id]) this._stratTrades[id]=[];
         this._stratTrades[id].push({pnl:pnlPct,ts:Date.now()});
