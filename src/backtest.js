@@ -2,9 +2,10 @@
 // Corre offline con klines de Binance y devuelve métricas completas
 
 const { fetchAllKlinesForPeriod } = require("./historicalSimulation");
+const feeService = require("./feeService");
 
 async function runBacktest(symbols, startTime, endTime, initialCapital=50000) {
-  const BNB_FEE = 0.00075;
+  const FEE = feeService.getTakerFee("BTCUSDC");
   const PERIODS_MS = endTime - startTime;
   
   let cash = initialCapital;
@@ -67,9 +68,9 @@ async function runBacktest(symbols, startTime, endTime, initialCapital=50000) {
       if(pnlPct>0 && cp>pos.trailHigh) portfolio[sym].trailHigh=cp;
       
       if(stopHit||targetHit||trailHit) {
-        const proceeds=pos.qty*cp*(1-BNB_FEE);
+        const proceeds=pos.qty*cp*(1-FEE);
         cash+=proceeds;
-        const realPnl=(cp-pos.entry)/pos.entry*100-BNB_FEE*200;
+        const realPnl=(cp-pos.entry)/pos.entry*100-FEE*200;
         trades.push({sym,entry:pos.entry,exit:cp,pnlPct:+realPnl.toFixed(2),regime:pos.regime,reason:stopHit?"STOP":targetHit?"TARGET":"TRAIL",time:klines[sym]?.[i]?.openTime});
         delete portfolio[sym];
       }
@@ -98,7 +99,7 @@ async function runBacktest(symbols, startTime, endTime, initialCapital=50000) {
           const atrVal=h.length>2?Math.abs(h[h.length-1]-h[h.length-2]):cp*0.02;
           const stop=cp-atrVal*2;
           const qty=invest/cp;
-          cash-=invest*(1+BNB_FEE);
+          cash-=invest*(1+FEE);
           portfolio[sym]={entry:cp,qty,stop,trailHigh:cp,regime};
           if(Object.keys(portfolio).length>=3) break;
         }
@@ -116,7 +117,7 @@ async function runBacktest(symbols, startTime, endTime, initialCapital=50000) {
   for(const sym of syms) { const arr=klines[sym]; lastPrices[sym]=arr[arr.length-1]?.close||0; }
   for(const [sym,pos] of Object.entries(portfolio)) {
     const cp=lastPrices[sym]||pos.entry;
-    cash+=pos.qty*cp*(1-BNB_FEE);
+    cash+=pos.qty*cp*(1-FEE);
     trades.push({sym,entry:pos.entry,exit:cp,pnlPct:+((cp-pos.entry)/pos.entry*100).toFixed(2),regime:pos.regime,reason:"END"});
   }
   
