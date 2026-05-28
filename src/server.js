@@ -17,8 +17,9 @@ const { CryptoPanicDefense } = require("./cryptoPanic");
 const { fetchFearGreed, fetchNewsAlert, fetchAllKlines, runNightlyReplay } = require("./feeds");
 const { exportParams, calcSyncStats } = require("./sync");
 const { runHistoricalSimulation }     = require("./historicalSimulation");
-const feeService = require("./feeService");
-const tg         = require("./telegram");
+const feeService          = require("./feeService");
+const { seedMLState }     = require("./coldStart");
+const tg                  = require("./telegram");
 
 
 let _cachedSentiment = { composite: 50, fearGreed: { value: 50, label: "Neutral" }, lastUpdate: 0 };
@@ -172,6 +173,17 @@ let bot;
 
   // En paper sin límite de operaciones — aprender lo máximo posible
   bot._paperMode = true;
+
+  // ── Cold-start: seed Q-table + PatternMemory if nearly empty ────────────────
+  if (Object.keys(bot.qLearning.Q || {}).length < 50) {
+    try {
+      await seedMLState(bot);
+      await saveState(JSON.parse(bot.serialize()));
+      console.log("[coldStart] ML seeded and persisted");
+    } catch (e) {
+      console.warn("[coldStart] Seeding failed (non-fatal):", e.message);
+    }
+  }
 
   if (saved?.blacklistData) blacklist.restore(saved.blacklistData);
   console.log(`[PAPER] Bot iniciado — capital ficticio: $${CAPITAL_USDT} USDT`);
