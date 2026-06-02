@@ -693,41 +693,6 @@ async function fetchCoinbasePremium() {
   } catch { return null; }
 }
 
-// ── Exchange Inflow/Outflow (Binance BTC reserves proxy) ─────────────────
-// When BTC flows INTO exchanges → selling pressure incoming
-// When BTC flows OUT of exchanges → accumulation (bullish)
-// We use order book depth as a proxy (free, no auth)
-async function fetchExchangeFlow() {
-  try {
-    const https = require("https");
-    // Use Binance order book depth ratio as flow proxy
-    // High ask depth vs bid depth = selling pressure
-    const data = await new Promise(res => {
-      const t = setTimeout(()=>res(null),5000);
-      https.get("https://api.binance.com/api/v3/depth?symbol=BTCUSDT&limit=100", r=>{
-        let d=""; r.on("data",c=>d+=c);
-        r.on("end",()=>{clearTimeout(t);try{res(JSON.parse(d));}catch{res(null);}});
-      }).on("error",()=>{clearTimeout(t);res(null);});
-    });
-    if(!data?.bids||!data?.asks) return null;
-    const bidVol = data.bids.slice(0,20).reduce((s,[p,q])=>s+parseFloat(q),0);
-    const askVol = data.asks.slice(0,20).reduce((s,[p,q])=>s+parseFloat(q),0);
-    const ratio = bidVol / (askVol || 1);
-    return {
-      bidVol: +bidVol.toFixed(3),
-      askVol: +askVol.toFixed(3),
-      ratio: +ratio.toFixed(3),
-      // ratio > 1.2 = more buyers than sellers → accumulation
-      // ratio < 0.8 = more sellers → distribution
-      signal: ratio > 1.3 ? "ACCUMULATION_STRONG" :
-               ratio > 1.1 ? "ACCUMULATION" :
-               ratio < 0.7 ? "DISTRIBUTION_STRONG" :
-               ratio < 0.9 ? "DISTRIBUTION" : "NEUTRAL",
-      bullish: ratio > 1.1
-    };
-  } catch { return null; }
-}
-
 // ── Binance BTC Reserve Change (via CoinGlass public) ────────────────────
 // Direct measurement of BTC moving in/out of Binance
 async function fetchBinanceReserve() {
@@ -765,4 +730,4 @@ async function fetchBinanceReserve() {
 
 module.exports={calcRealtimeFearGreed,fetchFearGreed,fetchNewsAlert,fetchAllKlines,runNightlyReplay,
   fetchLongShortRatio,fetchFundingRate,fetchRedditSentiment,
-  fetchOpenInterest,fetchTakerVolume,fgCalibrator,fetchLiquidations,fetchFGAlternative,fetchBTCDominance,fetchCoinbasePremium,fetchExchangeFlow,fetchBinanceReserve};
+  fetchOpenInterest,fetchTakerVolume,fgCalibrator,fetchLiquidations,fetchFGAlternative,fetchBTCDominance,fetchCoinbasePremium,fetchBinanceReserve};
