@@ -938,18 +938,6 @@ class CryptoBotFinal {
             }
           }
 
-          // Order book pressure + spoofing detection
-          const obBTC = (global.obPressure||{})["BTCUSDC"]||{};
-          const obSym = (global.obPressure||{})[sig.symbol]||{};
-          // Si se detectó spoofing en los últimos 5min → no entrar (señal falsa)
-          const spoofingRecent = obSym.spoofingDetected &&
-            (Date.now() - (obSym.spoofingTs||0)) < 5*60*1000;
-          if(spoofingRecent) continue;
-          if(obBTC.pressure==="SELL" && obBTC.ratio<0.4 && sig.strategy!=="SCALP") {
-            sig.score = Math.round(sig.score * 0.7);
-          }
-          const obBoost = obSym.pressure==="BUY" && obSym.ratio>2.0 ? 1.2 : 1.0;
-
           // On-chain: Open Interest + Taker Volume
           const oi = this.openInterest||{trend:"STABLE",change:0};
           const tv = this.takerVolume||{signal:"NEUTRAL",ratio:1};
@@ -1027,7 +1015,7 @@ class CryptoBotFinal {
           // Pair performance multiplier (must be before invest)
           const _ppScore = (this.pairScores||{})[sig.symbol]||0;
           const _pairMult = _ppScore < -3 ? 0.6 : _ppScore < -1 ? 0.8 : _ppScore > 3 ? 1.15 : 1.0;
-          const invest=calcPositionSize(availCash,sig.score,sig.atrPct,this.profile,nOpen,kellyData)*this.hourMultiplier*fearAdj*corrMult*volBoost*pmBoost*streakMult*qConfidence*volGate*obBoost*lsGuard*redditMult*mentionBoost*dqnBoost*onChainBoost*shortSqueezeBoost*_adaptiveKellyMult*_pairMult*mtfBoost;
+          const invest=calcPositionSize(availCash,sig.score,sig.atrPct,this.profile,nOpen,kellyData)*this.hourMultiplier*fearAdj*corrMult*volBoost*pmBoost*streakMult*qConfidence*volGate*lsGuard*redditMult*mentionBoost*dqnBoost*onChainBoost*shortSqueezeBoost*_adaptiveKellyMult*_pairMult*mtfBoost;
           if(invest<10||invest>Math.min(availCash, tv*0.15))continue; // max 15% per position
           const qty=invest*(1-fee)/price,atrV=atr(h,14);
           // Convert SCALP to MR for better R/R learning
