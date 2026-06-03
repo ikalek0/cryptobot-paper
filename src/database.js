@@ -10,6 +10,11 @@ const path = require("path");
 const DATABASE_URL = process.env.DATABASE_URL || "";
 const STATE_FILE   = path.join(__dirname, "../data/state.json");
 
+function _stateFile(key) {
+  if (key === "paper_main") return STATE_FILE;
+  return path.join(__dirname, "../data", `state_${key.replace(/[^a-z0-9_]/gi, "_")}.json`);
+}
+
 // Hosts conocidos como muertos: bail out sin esperar al timeout de DNS
 const DEAD_HOSTS = ["railway.internal", "railway.app"];
 
@@ -61,15 +66,15 @@ async function getClient() {
 }
 
 // ── SAVE ─────────────────────────────────────────────────────────────────────
-async function saveState(state) {
+async function saveState(state, key = "paper_main") {
   const json = JSON.stringify(state);
   try {
     const client = await getClient();
     if (client) {
       await client.query(
-        `INSERT INTO bot_state (key, value, ts) VALUES ('paper_main', $1, NOW())
-         ON CONFLICT (key) DO UPDATE SET value = $1, ts = NOW()`,
-        [json]
+        `INSERT INTO bot_state (key, value, ts) VALUES ($1, $2, NOW())
+         ON CONFLICT (key) DO UPDATE SET value = $2, ts = NOW()`,
+        [key, json]
       );
       return;
     }
@@ -77,18 +82,19 @@ async function saveState(state) {
     disablePg(`saveState query falló: ${e.message}`);
   }
   // Fallback a disco
-  fs.mkdirSync(path.dirname(STATE_FILE), { recursive: true });
-  fs.writeFileSync(STATE_FILE, json, "utf8");
+  const file = _stateFile(key);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, json, "utf8");
 }
 
 // ── LOAD ─────────────────────────────────────────────────────────────────────
-async function loadState() {
+async function loadState(key = "paper_main") {
   try {
     const client = await getClient();
     if (client) {
-      const res = await client.query(`SELECT value FROM bot_state WHERE key = 'paper_main'`);
+      const res = await client.query(`SELECT value FROM bot_state WHERE key = $1`, [key]);
       if (res.rows.length > 0) {
-        console.log("[DB] Estado cargado desde PostgreSQL ✓");
+        console.log(`[DB] Estado cargado desde PostgreSQL ✓ (key:${key})`);
         return JSON.parse(res.rows[0].value);
       }
     }
@@ -96,22 +102,24 @@ async function loadState() {
     disablePg(`loadState query falló: ${e.message}`);
   }
   // Fallback a disco
-  if (fs.existsSync(STATE_FILE)) {
+  const file = _stateFile(key);
+  if (fs.existsSync(file)) {
     try {
-      console.log("[DB] Estado cargado desde disco ✓");
-      return JSON.parse(fs.readFileSync(STATE_FILE, "utf8"));
+      console.log(`[DB] Estado cargado desde disco ✓ (key:${key})`);
+      return JSON.parse(fs.readFileSync(file, "utf8"));
     } catch(e) {}
   }
   return null;
 }
 
 // ── DELETE ────────────────────────────────────────────────────────────────────
-async function deleteState() {
+async function deleteState(key = "paper_main") {
   try {
     const client = await getClient();
-    if (client) await client.query(`DELETE FROM bot_state WHERE key = 'paper_main'`);
+    if (client) await client.query(`DELETE FROM bot_state WHERE key = $1`, [key]);
   } catch(e) { disablePg(`deleteState query falló: ${e.message}`); }
-  if (fs.existsSync(STATE_FILE)) fs.unlinkSync(STATE_FILE);
+  const file = _stateFile(key);
+  if (fs.existsSync(file)) fs.unlinkSync(file);
 }
 
 module.exports = { saveState, loadState, deleteState, getClient };
