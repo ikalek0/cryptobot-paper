@@ -439,6 +439,7 @@ class CryptoBotFinal {
     this.marketDefensive=false;this.hourMultiplier=1.0;
     this.marketRegime="UNKNOWN";this.fearGreed=50;
     this.blacklist=null;
+    this.rulesOnly = saved?.rulesOnly ?? false;
   }
 
   updatePrice(sym,price){
@@ -869,56 +870,64 @@ class CryptoBotFinal {
           const trendData=this.intradayTrend.getTrend(sig.symbol);
 
           const volData=getVolumeAnomaly(this.volumeHistory,sig.symbol);
-          const stateKey=this.qLearning.encodeState({rsi:rsiVal,bbZone,regime:this.marketRegime,trend:trendData.direction,volumeRatio:volData.ratio,atrLevel,fearGreed:this.fearGreed});
-          const qAction=this.qLearning.chooseAction(stateKey);
-          // DQN action: más inteligente que tabla Q, activo desde fase 2
-          let dqnAction = qAction; // fallback to Q-table
-          if(totalTrades >= 50) {
-            const dqnState = this.dqn.encodeState({
-              rsi:rsiVal, bbZone, regime:this.marketRegime,
-              trend:trendData.direction, volumeRatio:volData.ratio,
-              atrLevel, fearGreed:this.fearGreed,
-              lsRatio:this.longShortRatio?.ratio||1,
-              sessionHour:new Date(Date.now()+2*3600000).getUTCHours(),winStreak:0,btcTrend24h:0,volatilityPct:50
-            });
-            dqnAction = this.dqn.chooseAction(dqnState);
-            // Store state for later training
-            sig._dqnState = dqnState;
-          }
-          // Consensus: si Q-table y DQN coinciden → más confianza
-          const dqnConsensus = dqnAction === qAction;
-          const ensResult=this.ensemble.vote({rsi:rsiVal,bb,bbZone,price,regime:this.marketRegime,ema20,ema50,volumeRatio:volData.ratio,trend:trendData.direction,atr:atrVal});
 
-          // Triple consensus: Q-table + DQN + Multi-agent todos de acuerdo
-          // dqnState may not exist if totalTrades < 50 - use safe fallback
-          const _dqnVec = sig._dqnState || null;
-          const maAction = (_dqnVec && this.multiAgent)
-            ? (this.multiAgent.chooseAction(_dqnVec, this.marketRegime)||qAction)
-            : qAction;
-          const allAgree  = dqnAction==="BUY" && maAction==="BUY" && qAction!=="SKIP";
-          const anyVeto   = dqnAction==="SKIP" && maAction==="SKIP" && qAction==="SKIP";
-          const dqnBoost  = allAgree ? 1.25 : dqnConsensus && dqnAction==="BUY" ? 1.1 : 1.0;
-          if(anyVeto && learningPhase>=2) continue;
-
-          // Fase 1: sin filtro ensemble/Q — opera todo para aprender
-          // Fase 2: solo bloquea si ensemble muy negativo
-          // Fase 3: requiere consenso real
-          // ── Filtro por fases: más estricto a medida que el bot aprende ──────
-          // Fase 1 (exploración): aprender de todo, solo filtrar scores muy bajos
-          if(learningPhase===1 && sig.score<25) continue;
-          // Fase 2: solo bloquear si ensemble muy negativo
-          if(learningPhase===2 && ensResult.buyRatio<0.15 && qAction==="SKIP") continue;
-          // DQN veto en fase 3: si DQN dice SKIP con alta confianza → no entrar
-          if(learningPhase===3 && totalTrades>=200) {
-            const dqnQ = sig._dqnState ? this.dqn.getQValues(sig._dqnState) : null;
-            if(dqnQ && dqnQ.SKIP > dqnQ.BUY + 0.5) continue; // DQN muy convencido de SKIP
+          // ── Decision layer: ML vs rules-only ─────────────────────────────
+          let qAction, dqnAction, ensResult, dqnBoost, qConfidence, pmBoost, stateKey;
+          if (this.rulesOnly) {
+            // Control: raw signal from computeSignalWithScalp, no ML gating
+            qAction    = sig.signal === "BUY" ? "BUY" : "SKIP";
+            dqnAction  = qAction;
+            stateKey   = "rules_only";
+            ensResult  = { decision:"RULES", buyRatio:1.0, votes:[] };
+            dqnBoost   = 1.0;
+            qConfidence= 1.0;
+            pmBoost    = 1.0;
+          } else {
+            stateKey=this.qLearning.encodeState({rsi:rsiVal,bbZone,regime:this.marketRegime,trend:trendData.direction,volumeRatio:volData.ratio,atrLevel,fearGreed:this.fearGreed});
+            qAction=this.qLearning.chooseAction(stateKey);
+            // DQN action: más inteligente que tabla Q, activo desde fase 2
+            dqnAction = qAction; // fallback to Q-table
+            if(totalTrades >= 50) {
+              const dqnState = this.dqn.encodeState({
+                rsi:rsiVal, bbZone, regime:this.marketRegime,
+                trend:trendData.direction, volumeRatio:volData.ratio,
+                atrLevel, fearGreed:this.fearGreed,
+                lsRatio:this.longShortRatio?.ratio||1,
+                sessionHour:new Date(Date.now()+2*3600000).getUTCHours(),winStreak:0,btcTrend24h:0,volatilityPct:50
+              });
+              dqnAction = this.dqn.chooseAction(dqnState);
+              sig._dqnState = dqnState;
+            }
+            const dqnConsensus = dqnAction === qAction;
+            ensResult=this.ensemble.vote({rsi:rsiVal,bb,bbZone,price,regime:this.marketRegime,ema20,ema50,volumeRatio:volData.ratio,trend:trendData.direction,atr:atrVal});
+            const _dqnVec = sig._dqnState || null;
+            const maAction = (_dqnVec && this.multiAgent)
+              ? (this.multiAgent.chooseAction(_dqnVec, this.marketRegime)||qAction)
+              : qAction;
+            const allAgree  = dqnAction==="BUY" && maAction==="BUY" && qAction!=="SKIP";
+            const anyVeto   = dqnAction==="SKIP" && maAction==="SKIP" && qAction==="SKIP";
+            dqnBoost  = allAgree ? 1.25 : dqnConsensus && dqnAction==="BUY" ? 1.1 : 1.0;
+            if(anyVeto && learningPhase>=2) continue;
+            // Phase filters
+            if(learningPhase===1 && sig.score<25) continue;
+            if(learningPhase===2 && ensResult.buyRatio<0.15 && qAction==="SKIP") continue;
+            if(learningPhase===3 && totalTrades>=200) {
+              const dqnQ = sig._dqnState ? this.dqn.getQValues(sig._dqnState) : null;
+              if(dqnQ && dqnQ.SKIP > dqnQ.BUY + 0.5) continue;
+            }
+            if(learningPhase===3 && ensResult.buyRatio<0.25 && qAction==="SKIP") continue;
+            // PatternMemory
+            const pm=this.patternMemory.getPatternScore(sig.symbol,rsiVal,bollingerBands(h),price,this.marketRegime);
+            if(pm && pm.count>=5 && pm.winRate<0.30) continue;
+            pmBoost = pm && pm.count>=3 && pm.winRate>0.55 ? 1.15 : 1.0;
+            // Q confidence
+            const stateVisits = (this.qLearning._stateVisits||{})[stateKey]||0;
+            const stateQ = this.qLearning.Q[stateKey]||{BUY:0,HOLD:0,SKIP:0};
+            qConfidence = stateVisits < 5 ? 0.6 :
+                          stateVisits > 50 && stateQ.BUY > stateQ.SKIP ? 1.2 :
+                          stateVisits > 20 && stateQ.BUY < stateQ.SKIP ? 0.7 :
+                          1.0;
           }
-          // Fase 3: consenso mínimo (más permisivo que antes para seguir aprendiendo)
-          if(learningPhase===3 && ensResult.buyRatio<0.25 && qAction==="SKIP") continue;
-          // PatternMemory: boost score si patrón conocido es favorable, bloquear si negativo
-          const pm=this.patternMemory.getPatternScore(sig.symbol,rsiVal,bollingerBands(h),price,this.marketRegime);
-          if(pm && pm.count>=5 && pm.winRate<0.30) continue; // patrón probadamente malo
-          const pmBoost = pm && pm.count>=3 && pm.winRate>0.55 ? 1.15 : 1.0; // patrón bueno → boost tamaño
           // MR: solo bloquear sobrecompra clara
           // Extra: no entrar si BTC cayó >2% en las últimas 5 velas (contagio bearish)
           const btcH=this.history["BTCUSDC"]||[];
@@ -989,13 +998,6 @@ class CryptoBotFinal {
                           1.0;
           const corrMult = this.corrManager.getSizeMultiplier(sig.symbol, this.portfolio, this.prices, sig.score);
           const streakMult = this._streakMult||1.0;
-          // Confidence: cuántas veces hemos visto este estado y qué resultado dio
-          const stateVisits = (this.qLearning._stateVisits||{})[stateKey]||0;
-          const stateQ = this.qLearning.Q[stateKey]||{BUY:0,HOLD:0,SKIP:0};
-          const qConfidence = stateVisits < 5 ? 0.6 :     // estado nuevo → precaución
-                              stateVisits > 50 && stateQ.BUY > stateQ.SKIP ? 1.2 : // conocido bueno
-                              stateVisits > 20 && stateQ.BUY < stateQ.SKIP ? 0.7 : // conocido malo
-                              1.0;
           // Kelly data from recent trades
           const recentSells = this.log.filter(l=>l.type==="SELL"&&l.pnl!=null).slice(-50);
           const kellyData = recentSells.length>=10 ? {
@@ -1120,6 +1122,7 @@ class CryptoBotFinal {
       riskLearningParams:this.riskLearning.params,
       correlationStatus:this.corrManager.getStatus(this.portfolio,this.prices),
       maxEquity:+this.maxEquity.toFixed(2),drawdownPct:+(dd*100).toFixed(2),
+      rulesOnly:this.rulesOnly||false,
     };
   }
 

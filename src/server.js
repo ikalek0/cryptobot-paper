@@ -39,8 +39,10 @@ async function updateSentimentFromService() {
   try { const data = await fetchSentimentData(); _cachedSentiment = data; return data; }
   catch(e) { return _cachedSentiment; }
 }
-const PORT    = process.env.PORT    || 3002;
-const TICK_MS = parseInt(process.env.TICK_MS || "1000"); // 1s por defecto — variable Railway TICK_MS
+const PORT       = process.env.PORT       || 3002;
+const TICK_MS    = parseInt(process.env.TICK_MS || "1000"); // 1s por defecto — variable Railway TICK_MS
+const STATE_KEY  = process.env.STATE_KEY  || "paper_main";
+const BOT_NAME   = process.env.BOT_NAME   || "paper";
 
 // Capital ficticio grande — cuantas más operaciones, mejor aprende
 const CAPITAL_USDT = parseFloat(process.env.CAPITAL_USDT || "50000");
@@ -167,7 +169,7 @@ function calcConsecutive(sells){
 let bot;
 (async () => {
   await feeService.init();
-  const saved = await loadState();
+  const saved = await loadState(STATE_KEY);
   bot = new CryptoBotFinal(saved);
   bot.mode = "PAPER";
 
@@ -178,7 +180,7 @@ let bot;
   if (Object.keys(bot.qLearning.Q || {}).length < 50) {
     try {
       await seedMLState(bot);
-      await saveState(JSON.parse(bot.serialize()));
+      await saveState(JSON.parse(bot.serialize()), STATE_KEY);
       console.log("[coldStart] ML seeded and persisted");
     } catch (e) {
       console.warn("[coldStart] Seeding failed (non-fatal):", e.message);
@@ -250,7 +252,7 @@ async function save() {
   s.optimizerHistory=bot.optimizer.history;
   s.trailingHighs=bot.trailing.highs;
   s.reentryTs=bot.reentryTs;
-  await saveState(s);
+  await saveState(s, STATE_KEY);
 }
 process.on("SIGTERM",async()=>{await save();process.exit(0);});
 process.on("SIGINT", async()=>{await save();process.exit(0);});
@@ -408,7 +410,7 @@ function startLoop() {
           // trades paper quedaban con esas columnas NULL. Engine ahora los
           // popula (commit BUG-R2 en engine.js); server los pasa tal cual.
           if (db) await logTrade(db, {
-            bot:"paper", symbol:trade.symbol, strategy:trade.strategy||"DQN",
+            bot:BOT_NAME, symbol:trade.symbol, strategy:trade.strategy||"DQN",
             openTs:trade.openTs||null, closeTs:Date.now(),
             entryPrice:trade.entryPrice||null, exitPrice:trade.price||null,
             pnlPct:trade.pnl, investUsdc:trade.investUsdc||null,
